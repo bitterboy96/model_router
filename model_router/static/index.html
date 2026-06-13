@@ -20,6 +20,8 @@
     --shadow-lg:0 12px 40px rgba(0,0,0,.12);
     --r-sm:8px; --r:12px; --r-lg:16px;
     --sidebar:260px;
+    --code-bg:#fbfbfa; --code-head:#f4f4f3; --code-fg:#1f2328;
+    --hl-k:#a626a4; --hl-s:#50a14f; --hl-c:#9a9aa6; --hl-n:#c18401; --hl-f:#4078f2;
     --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;
     --mono:"SF Mono",ui-monospace,"JetBrains Mono","Menlo",Consolas,monospace;
   }
@@ -36,6 +38,8 @@
     --shadow-sm:0 1px 2px rgba(0,0,0,.3);
     --shadow:0 4px 16px rgba(0,0,0,.35);
     --shadow-lg:0 16px 48px rgba(0,0,0,.5);
+    --code-bg:#1e1e20; --code-head:#252528; --code-fg:#e6e6e6;
+    --hl-k:#c678dd; --hl-s:#98c379; --hl-c:#7d7d8a; --hl-n:#d19a66; --hl-f:#61afef;
   }
   * { box-sizing:border-box; }
   html,body { height:100%; }
@@ -217,6 +221,46 @@
   .msg .who { font-size:13px; font-weight:600; margin-bottom:3px; }
   .msg .txt { white-space:pre-wrap; word-wrap:break-word; line-height:1.65; color:var(--text); }
   .msg .txt.err { color:var(--danger); }
+
+  /* ---- rendered markdown (assistant) ---- */
+  .md { white-space:normal; }
+  .md > :first-child { margin-top:0; }
+  .md > :last-child { margin-bottom:0; }
+  .md p { margin:0 0 12px; line-height:1.7; }
+  .md h1,.md h2,.md h3,.md h4 { margin:18px 0 10px; font-weight:650; line-height:1.3; }
+  .md h1 { font-size:21px; } .md h2 { font-size:18px; } .md h3 { font-size:16px; } .md h4 { font-size:14.5px; }
+  .md ul,.md ol { margin:0 0 12px; padding-left:22px; }
+  .md li { margin:3px 0; line-height:1.65; }
+  .md a { color:var(--accent); text-decoration:none; }
+  .md a:hover { text-decoration:underline; }
+  .md strong { font-weight:650; }
+  .md em { font-style:italic; }
+  .md hr { border:none; border-top:1px solid var(--border); margin:16px 0; }
+  .md blockquote { margin:0 0 12px; padding:2px 14px; border-left:3px solid var(--border-strong);
+    color:var(--text-2); }
+  .md :not(pre) > code { font-family:var(--mono); font-size:.88em; background:var(--surface-2);
+    padding:2px 6px; border-radius:6px; border:1px solid var(--border); }
+  .md table { border-collapse:collapse; margin:0 0 12px; display:block; overflow:auto; }
+  .md th,.md td { border:1px solid var(--border); padding:6px 11px; font-size:13.5px; text-align:left; }
+  .md th { background:var(--bg-subtle); font-weight:600; }
+
+  /* ---- code block (ChatGPT-style card) ---- */
+  .code-card { margin:0 0 14px; border:1px solid var(--border); border-radius:10px; overflow:hidden;
+    background:var(--code-bg); }
+  .code-head { display:flex; align-items:center; justify-content:space-between; padding:6px 12px;
+    background:var(--code-head); border-bottom:1px solid var(--border); }
+  .code-lang { font-family:var(--mono); font-size:11.5px; color:var(--text-3); text-transform:lowercase;
+    letter-spacing:.02em; }
+  .code-copy { display:inline-flex; align-items:center; gap:5px; background:none; border:none;
+    color:var(--text-2); font-size:12px; cursor:pointer; padding:3px 6px; border-radius:6px; }
+  .code-copy:hover { background:var(--surface-2); color:var(--text); }
+  .code-copy svg { width:13px; height:13px; }
+  .code-card pre { margin:0; padding:14px 16px; overflow:auto; }
+  .code-card code { font-family:var(--mono); font-size:12.7px; line-height:1.6; white-space:pre;
+    background:none; border:none; padding:0; color:var(--code-fg); }
+  /* syntax tokens */
+  .hl-k { color:var(--hl-k); } .hl-s { color:var(--hl-s); } .hl-c { color:var(--hl-c); font-style:italic; }
+  .hl-n { color:var(--hl-n); } .hl-f { color:var(--hl-f); }
   .msg.user { flex-direction:row-reverse; }
   .msg.user .body { display:flex; flex-direction:column; align-items:flex-end; }
   .msg.user .txt { background:var(--surface-2); padding:10px 15px; border-radius:18px 18px 4px 18px; }
@@ -461,6 +505,106 @@ let sending = false;
 function newConv(){ return "conv-" + Math.random().toString(36).slice(2, 11); }
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+/* ---------- markdown rendering (self-contained, escape-first = XSS-safe) ---------- */
+const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const _KEYWORDS = ("function|return|if|else|elif|for|while|do|switch|case|break|continue|const|let|var|"
+  + "def|class|struct|enum|interface|type|import|export|from|as|async|await|new|delete|try|catch|finally|"
+  + "throw|raise|with|yield|lambda|public|private|protected|static|final|void|int|float|double|str|bool|"
+  + "boolean|string|number|true|false|null|none|None|True|False|undefined|self|this|super|in|is|not|and|"
+  + "or|print|package|func|go|defer|fn|impl|use|pub|mut|match|where|extends|implements").split("|");
+
+function escCode(s){ return s.replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+function highlight(code){
+  // Single pass so inserted <span> markup is never re-scanned (avoids wrapping
+  // the word "class" inside the class="..." attributes we just emitted).
+  const re = new RegExp(
+    "(\\/\\/[^\\n]*|#[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/)"      // 1: comment
+    + "|(\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|`(?:[^`\\\\]|\\\\.)*`)"  // 2: string
+    + "|(\\b\\d[\\d._]*\\b)"                                // 3: number
+    + "|\\b(" + _KEYWORDS.join("|") + ")\\b",               // 4: keyword
+    "g");
+  return escCode(code).replace(re, (m, comment, str, num, kw) => {
+    if (comment) return '<span class="hl-c">' + comment + '</span>';
+    if (str) return '<span class="hl-s">' + str + '</span>';
+    if (num) return '<span class="hl-n">' + num + '</span>';
+    if (kw) return '<span class="hl-k">' + kw + '</span>';
+    return m;
+  });
+}
+
+function renderMarkdown(src){
+  const blocks = [];
+  let s = String(src);
+  // fenced code blocks (closed)
+  s = s.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+    blocks.push({ lang: lang.trim(), code });
+    return " B" + (blocks.length - 1) + " ";
+  });
+  // unclosed trailing fence (mid-stream)
+  s = s.replace(/```([^\n`]*)\n?([\s\S]*)$/, (m, lang, code) => {
+    blocks.push({ lang: lang.trim(), code });
+    return " B" + (blocks.length - 1) + " ";
+  });
+  // escape everything else
+  s = esc(s);
+  // block elements, line by line
+  const lines = s.split("\n");
+  const out = [];
+  let i = 0;
+  const inline = (t) => t
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  while (i < lines.length) {
+    const ln = lines[i];
+    let m;
+    if (/^ B\d+ \s*$/.test(ln)) { out.push(ln.trim()); i++; continue; }
+    if ((m = ln.match(/^(#{1,4})\s+(.*)$/))) { out.push("<h" + m[1].length + ">" + inline(m[2]) + "</h" + m[1].length + ">"); i++; continue; }
+    if (/^\s*([-*+])\s+/.test(ln)) {
+      const items = [];
+      while (i < lines.length && /^\s*([-*+])\s+/.test(lines[i])) { items.push("<li>" + inline(lines[i].replace(/^\s*[-*+]\s+/, "")) + "</li>"); i++; }
+      out.push("<ul>" + items.join("") + "</ul>"); continue;
+    }
+    if (/^\s*\d+\.\s+/.test(ln)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push("<li>" + inline(lines[i].replace(/^\s*\d+\.\s+/, "")) + "</li>"); i++; }
+      out.push("<ol>" + items.join("") + "</ol>"); continue;
+    }
+    if (/^\s*&gt;\s?/.test(ln)) {
+      const buf = [];
+      while (i < lines.length && /^\s*&gt;\s?/.test(lines[i])) { buf.push(inline(lines[i].replace(/^\s*&gt;\s?/, ""))); i++; }
+      out.push("<blockquote>" + buf.join("<br>") + "</blockquote>"); continue;
+    }
+    if (/^\s*(---+|\*\*\*+)\s*$/.test(ln)) { out.push("<hr>"); i++; continue; }
+    if (/^\s*$/.test(ln)) { i++; continue; }
+    // paragraph: gather consecutive plain lines
+    const para = [];
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^ B\d+ \s*$/.test(lines[i])
+           && !/^(#{1,4})\s/.test(lines[i]) && !/^\s*([-*+]|\d+\.)\s/.test(lines[i])
+           && !/^\s*&gt;\s?/.test(lines[i]) && !/^\s*(---+|\*\*\*+)\s*$/.test(lines[i])) {
+      para.push(inline(lines[i])); i++;
+    }
+    out.push("<p>" + para.join("<br>") + "</p>");
+  }
+  let html = out.join("\n");
+  // restore code blocks
+  html = html.replace(/ B(\d+) /g, (m, n) => {
+    const b = blocks[+n];
+    const lang = b.lang ? esc(b.lang) : "";
+    return '<div class="code-card"><div class="code-head"><span class="code-lang">' + (lang || "code")
+      + '</span><button class="code-copy" onclick="copyCodeBtn(this)">' + COPY_SVG + '复制</button></div>'
+      + '<pre><code>' + highlight(b.code.replace(/\n$/, "")) + '</code></pre></div>';
+  });
+  return html;
+}
+
+function copyCodeBtn(btn){
+  const code = btn.closest(".code-card").querySelector("code");
+  copy(code.textContent, "代码已复制");
+}
 
 function toast(msg, kind){
   const t = document.createElement("div");
@@ -734,10 +878,12 @@ async function sendChat() {
       const j = await r.json();
       if (j.error) throw new Error(j.error.message);
       const c = j.choices?.[0]?.message?.content || "(空响应)";
-      out.textContent = c; history.push({role:"assistant", content:c}); scrollChat();
+      out.classList.add("md"); out.innerHTML = renderMarkdown(c);
+      history.push({role:"assistant", content:c}); scrollChat();
     } else {
       const reader = r.body.getReader(); const dec = new TextDecoder();
-      let buf = "", acc = "";
+      let buf = "", acc = "", lastRender = 0;
+      out.classList.add("md");
       while (true) {
         const {done, value} = await reader.read(); if (done) break;
         buf += dec.decode(value, {stream:true});
@@ -749,13 +895,18 @@ async function sendChat() {
           if (data === "[DONE]") continue;
           try {
             const ev = JSON.parse(data);
-            if (ev.error) { out.textContent = "错误：" + ev.error.message; out.classList.add("err"); continue; }
+            if (ev.error) { out.classList.remove("md"); out.textContent = "错误：" + ev.error.message; out.classList.add("err"); continue; }
             const d = ev.choices?.[0]?.delta?.content;
-            if (d) { acc += d; out.textContent = acc; scrollChat(); }
+            if (d) {
+              acc += d;
+              const now = performance.now();
+              if (now - lastRender > 50) { lastRender = now; out.innerHTML = renderMarkdown(acc); scrollChat(); }
+            }
           } catch(e){}
         }
       }
-      if (!acc) out.textContent = "(空响应)";
+      out.innerHTML = acc ? renderMarkdown(acc) : "(空响应)";  // final exact render
+      scrollChat();
       history.push({role:"assistant", content:acc});
     }
   } catch(e) {
